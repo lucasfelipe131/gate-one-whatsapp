@@ -8,6 +8,15 @@ export function normalizeCommand(value) {
     .toUpperCase();
 }
 
+export function isContactOptOutCommand(value) {
+  const text = normalizeCommand(value).replace(/[^A-Z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+  return /^(?:SAIR|PARE|PARAR|STOP|CANCELAR MENSAGENS|REMOVER MEU NUMERO|NAO QUERO (?:MAIS )?(?:MENSAGENS|AVISOS)|NAO QUERO RECEBER (?:MENSAGENS|OFERTAS|PROPAGANDAS)|NAO ME MANDE (?:MENSAGENS|OFERTAS))$/.test(text);
+}
+
+export function isAcquisitionCommand(value) {
+  return /^(?:QUERO ASSINAR|QUERO CONTRATAR|AINDA NAO SOU CLIENTE)$/.test(normalizeCommand(value));
+}
+
 // Only clear requests open the protected customer area. Mixed financial or
 // human requests continue to the existing authorized conversation flow.
 export function customerPortalRequest(value, { sessionState = null } = {}) {
