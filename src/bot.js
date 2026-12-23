@@ -12,6 +12,8 @@ import { rm } from 'node:fs/promises';
 import { detectPlanCode } from './plans.js';
 import {
   customerPortalRequest,
+  isAcquisitionCommand,
+  isContactOptOutCommand,
   isExplicitMenuCommand,
   isGreetingCommand,
   isHumanSupportCommand,
@@ -89,8 +91,9 @@ function normalizeGateOnePhone(value) {
 }
 
 export class WhatsAppBot {
-  constructor({ logger = console } = {}) {
+  constructor({ logger = console, growthCoreEnabled = process.env.GATE_GROWTH_CORE_ENABLED === 'true' } = {}) {
     this.logger = logger;
+    this.growthCoreEnabled = growthCoreEnabled === true;
     this.socket = null;
     this.status = 'disconnected';
     this.qrDataUrl = null;
@@ -610,9 +613,27 @@ export class WhatsAppBot {
       inboundLogText,
       messageId || undefined
     );
-    if (context?.duplicate || context?.automationPaused) return;
+    if (context?.duplicate) return;
+    // Withdrawal must reach the durable Core boundary even during a human
+    // handoff or a registration draft. It never resumes automatic replies.
+    if (this.growthCoreEnabled && isContactOptOutCommand(text)) {
+      await this.runAutonomousConversation({
+        phone: customerPhone, text,
+        contentType: inbound.kind === 'audio' ? 'AUDIO' : 'TEXT', messageId
+      });
+      return;
+    }
+    if (context?.automationPaused) return;
     const respond = (content) => this.reply(jid, content, customerPhone);
     const command = normalizeCommand(text);
+
+    if (this.growthCoreEnabled && isAcquisitionCommand(command)) {
+      const acquisition = await this.runAutonomousConversation({
+        phone: customerPhone, text,
+        contentType: inbound.kind === 'audio' ? 'AUDIO' : 'TEXT', messageId
+      });
+      if (acquisition?.handled) return this.replyAutonomous(jid, acquisition, customerPhone);
+    }
 
     const portalRequest = customerPortalRequest(text,{sessionState:context?.sessionState});
     if (portalRequest) {

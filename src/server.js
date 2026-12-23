@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { WhatsAppBot } from './bot.js';
 import { DeliveryJournal } from './delivery-journal.js';
+import { deliveryJournalDirectory } from './storage-paths.js';
 import { createHash,timingSafeEqual } from 'node:crypto';
 
 const app = Fastify({
@@ -14,7 +15,7 @@ const app = Fastify({
 });
 const here = dirname(fileURLToPath(import.meta.url));
 const bot = new WhatsAppBot({ logger: app.log });
-const deliveries=new DeliveryJournal({bot,directory:join(dirname(process.env.AUTH_DIR||'./auth'),'whatsapp-deliveries')});
+const deliveries=new DeliveryJournal({bot,directory:deliveryJournalDirectory(process.env.AUTH_DIR)});
 const sameSecret=(a,b)=>Boolean(a&&b)&&timingSafeEqual(createHash('sha256').update(String(a)).digest(),createHash('sha256').update(String(b)).digest());
 const adminToken = process.env.ADMIN_TOKEN;
 const notifySecret = process.env.GATE_ONE_NOTIFY_SECRET;

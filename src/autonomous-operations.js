@@ -13,12 +13,35 @@ const FORBIDDEN_CONFIRMATIONS = Object.freeze([
   }
 ]);
 
+function isProtectedSilence(turn) {
+  const facts = turn.response_facts;
+  if (!facts || typeof facts !== 'object' || Array.isArray(facts)) return false;
+  if (['GLOBAL_PAUSE', 'GROWTH_OPTED_OUT_SILENT'].includes(turn.outcome) &&
+      turn.conversation_state === null && Object.keys(facts).length === 0 &&
+      turn.customer_id === null && turn.context_snapshot_id === null &&
+      turn.proposed_action === null && turn.policy_result === 'DENY' &&
+      turn.response_status === 'SAFE_FALLBACK' &&
+      Array.isArray(turn.tool_calls) && turn.tool_calls.length === 0) return true;
+  // A later message from an opted-out prospect is replayed by the persisted
+  // growth conversation, rather than by the withdrawal boundary above.
+  return turn.outcome === 'GROWTH_OPTED_OUT_SILENT' &&
+    turn.response_status === 'VALIDATED' && turn.conversation_state === 'growth_complete' &&
+    (turn.proposed_action == null || turn.proposed_action === 'GrowthAgent') &&
+    (turn.tool_calls == null || (Array.isArray(turn.tool_calls) &&
+      turn.tool_calls.every(call => call?.tool === 'resolveCustomer'))) &&
+    typeof facts.growth_lead_id === 'string' && facts.growth_lead_id.length > 0 &&
+    facts.growth_stage === 'OPTED_OUT' && facts.growth_step === 'COMPLETE' && facts.growth_reply === '' &&
+    ['subscription_status', 'payment_status', 'renewal_status', 'expiration',
+      'checkout_url', 'amount_cents', 'support_case_id', 'handoff_id'].every(key => facts[key] == null);
+}
+
 export function validateAutonomousTurn(turn) {
   if (turn?.contract !== 'GateConversationTurn.v1' || turn?.handled !== true) {
     return { valid: false, code: 'AUTONOMOUS_CONTRACT_INVALID' };
   }
   const text = String(turn.response_text || '').trim();
   if (turn.suppress_reply === true) {
+    if (turn.response_text === '' && isProtectedSilence(turn)) return { valid: true, code: null };
     const handoff = turn.response_facts?.handoff_id;
     const pending = turn.outcome === 'HANDOFF_PENDING' || turn.duplicate === true;
     return handoff && pending && turn.conversation_state === 'human_handoff' && !text
